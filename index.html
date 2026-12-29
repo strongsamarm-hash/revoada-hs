@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Revoada HS</title>
+<meta name="claude:search" content="Painel de desempenho da equipe nas ferramentas de HS (PARE, notificação de perigo e near miss). Cada pessoa é um guará que voa mais alto e fica mais vermelho conforme registra. Traz lançamento rápido, reconhecimento com pôster, alertas para o gestor, metas e períodos.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#a81a30">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topo">
+  <div class="marca"><span id="logo" aria-hidden="true"></span><div><h1>Revoada HS</h1><button id="btPeriodo" class="lnk"></button></div></div>
+  <select id="selEquipe" aria-label="Filtrar equipe" hidden></select>
+  <button id="btModo" class="bt claro"></button>
+</header>
+<main id="tela" tabindex="-1"></main>
+<nav id="nav" aria-label="Seções"></nav>
+<div id="aviso" role="status" aria-live="polite" hidden></div>
+<dialog id="dlg"></dialog>
+<!--SEED-->
+<script src="app.js"></script>
+</body>
+</html>
