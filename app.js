@@ -7,7 +7,18 @@ const FER = [["p", "PARE", "--pare"], ["n", "Notificação de perigo", "--not"],
 const CURTO = { p: "PARE", n: "Notificação", m: "Near miss" };
 const pl = (n, a, b) => n + " " + (n === 1 ? a : b);
 const hoje = () => new Date().toLocaleDateString("pt-BR");
-const mesAtual = () => { const m = new Date().toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); return m[0].toUpperCase() + m.slice(1); };
+/* chave de mês: "2027-01" */
+const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const chave = (a, m) => `${a}-${String(m).padStart(2, "0")}`;
+const hojeMes = () => { const d = new Date(); return chave(d.getFullYear(), d.getMonth() + 1); };
+const rotMes = k => `${MESES[+k.slice(5) - 1]} de ${k.slice(0, 4)}`;
+const seguinte = k => { const a = +k.slice(0, 4), m = +k.slice(5); return m === 12 ? chave(a + 1, 1) : chave(a, m + 1); };
+const ehMes = k => typeof k === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(k);
+function deduzMes(t) { // períodos criados antes desta versão só tinham nome
+  const d = t.match(/\b\d{1,2}\/(\d{1,2})\/(\d{4})\b/), m = t.match(/(\p{L}+)\s+(?:de\s+)?(\d{4})/u), i = m ? MESES.findIndex(x => normal(x) === normal(m[1])) + 1 : 0;
+  const k = i ? chave(m[2], i) : d ? chave(d[2], +d[1]) : ""; return ehMes(k) ? k : "";
+}
+const normal = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 /* ---------- desenho do guará (as mesmas formas servem à tela e ao pôster) ---------- */
 const VOO = {
@@ -21,13 +32,15 @@ const ic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 const ABAS = [["voo", "Revoada", '<path d="M2 9c4-3 7-1 10 4 3-5 6-7 10-4M8 19c2-2 6-2 8 0"/>'], ["reg", "Registrar", '<path d="M12 5v14M5 12h14"/>'], ["rec", "Reconhecer", '<circle cx="12" cy="9" r="6"/><path d="M8.500 14L7 22l5-3 5 3-1.500-8"/>'], ["ale", "Alertas", '<path d="M6 17V11a6 6 0 0112 0v6l2 2H4zM10 22h4"/>'], ["aju", "Ajustes", '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>']];
 
 /* ---------- dados ---------- */
-const novoPer = (rotulo) => ({ id: uid(), rotulo, reg: {}, fora: {}, conv: {} });
-function vazio() { const p = novoPer(mesAtual()); return { app: "revoada-hs", v: 1, meta: 4, ceu: "auto", pessoas: [], periodos: [p], atual: p.id }; }
+const novoPer = k => ({ id: uid(), rotulo: rotMes(k), mes: k, reg: {}, fora: {}, conv: {} });
+function vazio() { const p = novoPer(hojeMes()); return { app: "revoada-hs", v: 1, meta: 4, ceu: "auto", cola: "mes", visto: hojeMes(), pessoas: [], periodos: [p], atual: p.id }; }
+function ordenar(l) { let k = ""; return l.map(q => [q, k = q.mes || k]).sort((a, b) => a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0).map(x => x[0]); }
 const inteiro = x => Number.isInteger(x) && x >= 0 && x < 10000;
 function validar(d) { // devolve cópia limpa ou lança erro
   if (!d || d.app !== "revoada-hs" || d.v !== 1 || !Array.isArray(d.pessoas) || !Array.isArray(d.periodos) || !d.periodos.length) throw Error("Este arquivo não é um backup do Revoada HS.");
   const ids = new Set(), txt = x => typeof x === "string" && x.trim().length > 0;
   const pessoas = d.pessoas.map(p => { if (!txt(p?.id) || !txt(p.nome) || ids.has(p.id)) throw Error("O arquivo tem uma pessoa sem nome ou repetida."); ids.add(p.id); return { id: p.id, nome: p.nome, curto: txt(p.curto) ? p.curto : "", equipe: txt(p.equipe) ? p.equipe : "" }; });
+  const usados = new Set(d.periodos.map(q => q?.mes).filter(ehMes));
   const periodos = d.periodos.map(q => {
     if (!txt(q?.id) || !txt(q.rotulo)) throw Error("O arquivo tem um período inválido.");
     const reg = {}, fora = {}, conv = {};
@@ -35,18 +48,24 @@ function validar(d) { // devolve cópia limpa ou lança erro
       const r = q.reg?.[i]; if (r) { if (![r.p, r.n, r.m].every(inteiro)) throw Error("O arquivo tem uma quantidade inválida."); reg[i] = { p: r.p, n: r.n, m: r.m }; }
       if (q.fora?.[i]) fora[i] = 1; if (txt(q.conv?.[i])) conv[i] = q.conv[i];
     }
-    return { id: q.id, rotulo: q.rotulo, reg, fora, conv };
+    let mes = ehMes(q.mes) ? q.mes : ""; if (!mes) { const k = deduzMes(q.rotulo); if (k && !usados.has(k)) usados.add(mes = k); }
+    return { id: q.id, rotulo: q.rotulo, mes, ...(inteiro(q.meta) && q.meta > 1 ? { meta: Math.min(99, q.meta) } : {}), reg, fora, conv };
   });
-  return { app: "revoada-hs", v: 1, meta: inteiro(d.meta) ? Math.min(99, Math.max(2, d.meta)) : 4, ceu: ["auto", "manha", "tarde", "noite"].includes(d.ceu) ? d.ceu : "auto", pessoas, periodos, atual: periodos.some(q => q.id === d.atual) ? d.atual : periodos.at(-1).id };
+  return { app: "revoada-hs", v: 1, meta: inteiro(d.meta) ? Math.min(99, Math.max(2, d.meta)) : 4, ceu: ["auto", "manha", "tarde", "noite"].includes(d.ceu) ? d.ceu : "auto", cola: d.cola === "acum" ? "acum" : "mes", visto: ehMes(d.visto) ? d.visto : hojeMes(), pessoas, periodos: ordenar(periodos), atual: periodos.some(q => q.id === d.atual) ? d.atual : periodos.at(-1).id };
 }
 let S, falhaSalvar = false;
 try { S = validar(JSON.parse(localStorage.getItem(CH))); } catch { S = null; }
 if (!S) S = window.SEMENTE ? validar(window.SEMENTE) : vazio();
 function gravar() { try { localStorage.setItem(CH, JSON.stringify(S)); falhaSalvar = false; } catch { if (!falhaSalvar) { falhaSalvar = true; avisar("Não foi possível salvar neste aparelho. Faça um backup em Ajustes."); } } }
 
-let aba = "voo", equipeModo = false, busca = "", equipe = "", ordem = "nome";
+let aba = "voo", vista = "mes", equipeModo = false, busca = "", equipe = "", ordem = "nome";
 const per = () => S.periodos.find(q => q.id === S.atual);
-const ant = () => S.periodos[S.periodos.findIndex(q => q.id === S.atual) - 1];
+const meta = (q = per()) => q.meta || S.meta;
+const temReg = q => Object.values(q.reg).some(r => r.p + r.n + r.m);
+const ant = () => S.periodos.slice(0, S.periodos.findIndex(q => q.id === S.atual)).findLast(temReg);
+const chaveDe = q => { let k = ""; for (const x of S.periodos) { k = x.mes || k; if (x === q) break; } return k || hojeMes(); };
+const anoDe = q => chaveDe(q).slice(0, 4);
+const doAno = () => { const a = anoDe(per()), i = S.periodos.indexOf(per()); return S.periodos.filter((q, j) => j <= i && anoDe(q) === a); };
 const reg = (i, q = per()) => q.reg[i] || { p: 0, n: 0, m: 0 };
 const tot = (i, q) => { const r = reg(i, q); return r.p + r.n + r.m; };
 const PART = /^(d[aeo]s?|e)$/i;
@@ -56,12 +75,11 @@ const time = () => S.pessoas.filter(p => !equipe || p.equipe === equipe);
 const ativos = () => time().filter(p => !per().fora[p.id]);
 /* Altura do voo: PARE e notificação contam separados; near miss não muda a altura.
    alto: as duas acima da meta | na meta: as duas na meta ou mais | mangue: as duas de 0 a 1 | baixo: o restante */
-const nivel = (p, q = per()) => { if (q.fora[p.id]) return "f"; const r = reg(p.id, q), menor = Math.min(r.p, r.n), M = S.meta; return menor > M ? "a" : menor >= M ? "v" : Math.max(r.p, r.n) <= 1 ? "z" : "b"; };
-const metaTxt = () => `${S.meta} PARE e ${S.meta} notificações`;
+const nivel = (p, q = per()) => { if (q.fora[p.id]) return "f"; const r = reg(p.id, q), menor = Math.min(r.p, r.n), M = meta(q); return menor > M ? "a" : menor >= M ? "v" : Math.max(r.p, r.n) <= 1 ? "z" : "b"; };
+const metaTxt = () => `${meta()} PARE e ${meta()} notificações`;
 const NIV = { a: "▲ Voo alto", v: "✓ Na meta", b: "! Abaixo da meta", z: "○ No mangue", f: "Fora do período" };
 const porTotal = (a, b) => tot(b.id) - tot(a.id) || curto(a).localeCompare(curto(b), "pt-BR");
 const lista = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " e " + a.at(-1);
-const normal = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 /* ---------- aviso com desfazer ---------- */
 let tAviso;
@@ -76,7 +94,7 @@ function mudar(txt, fn, redesenha = true) {
 }
 
 /* ---------- telas ---------- */
-const ave = (p, i, g) => { const r = reg(p.id), X = S.meta + 1, k = Math.round((Math.min(X, r.p) + Math.min(X, r.n)) / (2 * X) * 100); return `<button class="ave ${g === "z" ? "" : "voa"} ${g === "a" ? "g1" : ""}" data-ver="${esc(p.id)}" style="--k:${k}%;--d:-${(i * 0.7 % 3.4).toFixed(1)}s">${g === "z" ? pousado() : voando()}<b>${esc(curto(p))}</b><span class="num">${r.p} PARE<br>${pl(r.n, "notificação", "notificações")}</span></button>`; };
+const ave = (p, i, g) => { const r = reg(p.id), X = meta() + 1, k = Math.round((Math.min(X, r.p) + Math.min(X, r.n)) / (2 * X) * 100); return `<button class="ave ${g === "z" ? "" : "voa"} ${g === "a" ? "g1" : ""}" data-ver="${esc(p.id)}" style="--k:${k}%;--d:-${(i * 0.7 % 3.4).toFixed(1)}s">${g === "z" ? pousado() : voando()}<b>${esc(curto(p))}</b><span class="num">${r.p} PARE<br>${pl(r.n, "notificação", "notificações")}</span></button>`; };
 function titulo(at) {
   const ok = at.filter(p => "av".includes(nivel(p))).length;
   return `registros no período. ${ok} de ${at.length} pessoas ${ok === 1 ? "atingiu" : "atingiram"} a meta de ${metaTxt()}`;
@@ -92,20 +110,36 @@ function leituras(at, soma) {
   return o;
 }
 function telaVoo() {
-  const at = ativos(); if (!S.pessoas.length) return telaVazia();
+  const at = ativos(); if (!S.pessoas.length) return telaVazia(); if (vista === "ano") return telaAno();
   const g = { a: [], v: [], b: [], z: [] }; [...at].sort(porTotal).forEach(p => g[nivel(p)].push(p));
   const soma = { p: 0, n: 0, m: 0 }; at.forEach(p => { const r = reg(p.id); for (const k in soma) soma[k] += r[k]; });
   const T = soma.p + soma.n + soma.m, a = ant(), mx = Math.max(1, ...Object.values(soma));
   const Ta = a ? time().filter(p => !a.fora[p.id]).reduce((s, p) => s + tot(p.id, a), 0) : 0;
-  const M = S.meta, fx = (k, n, d) => `<section class="faixa"><p>${n}<span>${d}</span></p>${g[k].length ? `<div class="bando">${g[k].map((p, i) => ave(p, i, k)).join("")}</div>` : `<p><span>${k === "z" ? "Ninguém ficou no mangue." : "Ninguém nesta altura ainda."}</span></p>`}</section>`;
+  const M = meta(), fx = (k, n, d) => `<section class="faixa"><p>${n}<span>${d}</span></p>${g[k].length ? `<div class="bando">${g[k].map((p, i) => ave(p, i, k)).join("")}</div>` : `<p><span>${k === "z" ? "Ninguém ficou no mangue." : "Ninguém nesta altura ainda."}</span></p>`}</section>`;
   const baixo = g.b.length + g.z.length;
   const fora = time().length - at.length;
-  return `<div class="cena"><div class="in"><div class="placar"><span class="g num">${T}</span><h2>${titulo(at)}</h2></div>
+  return `<div class="cena"><div class="in">${seletor()}<div class="placar"><span class="g num">${T}</span><h2>${titulo(at)}</h2></div>
   ${fx("a", "Voo alto", `mais de ${M} em cada ferramenta`)}${fx("v", "Na meta", metaTxt())}${equipeModo ? "" : fx("b", "Voo baixo", "2 ou mais em alguma ferramenta")}</div>
   <div class="chao"><svg class="copa" viewBox="0 0 400 26" preserveAspectRatio="none" aria-hidden="true"><path fill="currentColor" d="M0 26V15Q12 4 26 12Q38 0 56 11Q70 5 82 14Q98 2 118 12Q134 6 148 15Q166 3 184 11Q200 5 214 14Q230 1 250 12Q264 6 278 14Q296 3 314 11Q328 5 342 14Q360 2 378 12Q390 7 400 14V26Z"/></svg><div class="in">${equipeModo ? `<section class="faixa"><p>${baixo ? `Ainda há espaço no céu: faltam ${pl(baixo, "colega", "colegas")} para a revoada completa` : "Revoada completa: todos na meta"}</p></section>` : fx("z", "No mangue", "0 a 1 em cada ferramenta")}</div></div></div>
   <div class="pg"><div class="duo"><section class="fer"><h2>Registros por ferramenta</h2>${FER.map(([k, n, c]) => `<div class="l"><span>${n}</span><span class="num">${soma[k]}</span><span class="barra"><i style="width:${soma[k] / mx * 100}%;background:var(${c})"></i></span></div>`).join("")}${fora ? `<p class="sub">${pl(fora, "pessoa fora", "pessoas fora")} do período não entram na conta.</p>` : ""}</section>
   <section><h2>O que os números dizem</h2><ul class="leit" style="margin-top:12px">${leituras(at, soma).map(l => `<li>${l}</li>`).join("") || "<li>Sem registros neste período. Toque em Registrar para começar.</li>"}</ul></section></div>
-  ${a ? (() => { const q = S.periodos.slice(0, S.periodos.indexOf(per()) + 1).slice(-6), v = q.map(x => time().filter(p => !x.fora[p.id]).reduce((s, p) => s + tot(p.id, x), 0)), m = Math.max(1, ...v), d = T - Ta; return `<section><h2>${d === 0 ? "Mesmo total do período anterior" : `${pl(Math.abs(d), "registro", "registros")} a ${d > 0 ? "mais" : "menos"} que o período anterior`}</h2><div class="colunas">${q.map((x, i) => `<div class="${x.id === S.atual ? "at" : ""}"><b class="num">${v[i]}</b><i style="height:${v[i] / m * 100}px"></i>${esc(x.rotulo)}</div>`).join("")}</div></section>`; })() : ""}</div>`;
+  ${a ? (() => { const q = S.periodos.slice(0, S.periodos.indexOf(per()) + 1).filter(x => x === per() || temReg(x)).slice(-6), v = q.map(x => time().filter(p => !x.fora[p.id]).reduce((s, p) => s + tot(p.id, x), 0)), m = Math.max(1, ...v), d = T - Ta; return `<section><h2>${d === 0 ? `Mesmo total de ${esc(a.rotulo)}` : `${pl(Math.abs(d), "registro", "registros")} a ${d > 0 ? "mais" : "menos"} que ${esc(a.rotulo)}`}</h2><div class="colunas">${q.map((x, i) => `<div class="${x.id === S.atual ? "at" : ""}"><b class="num">${v[i]}</b><i style="height:${v[i] / m * 100}px"></i>${esc(x.rotulo)}</div>`).join("")}</div></section>`; })() : ""}</div>`;
+}
+const seletor = () => `<div class="vista" role="group" aria-label="O que mostrar"><button data-vista="mes" aria-pressed="${vista === "mes"}">Mês</button><button data-vista="ano" aria-pressed="${vista === "ano"}">Acumulado de ${anoDe(per())}</button></div>`;
+/* Acumulado: do início do ano até o período aberto. Mês em que a pessoa estava fora não conta para ela. */
+function acumulado() {
+  const q = doAno(), comReg = q.filter(temReg);
+  const l = time().map(p => { const o = { p, t: 0, na: 0, de: 0, s: { p: 0, n: 0, m: 0 } }; q.forEach(x => { if (x.fora[p.id]) return; const r = reg(p.id, x); for (const k in o.s) o.s[k] += r[k]; if (comReg.includes(x)) { o.de++; if ("av".includes(nivel(p, x))) o.na++; } }); o.t = o.s.p + o.s.n + o.s.m; return o; });
+  return { q, comReg, l: l.sort((a, b) => b.t - a.t || curto(a.p).localeCompare(curto(b.p), "pt-BR")) };
+}
+function telaAno() {
+  const mc = x => esc(x.mes ? MESES[+x.mes.slice(5) - 1].toLowerCase() : x.rotulo), { q, comReg, l } = acumulado(), T = l.reduce((s, o) => s + o.t, 0), soma = k => l.reduce((s, o) => s + o.s[k], 0), mx = Math.max(1, ...FER.map(f => soma(f[0])));
+  const v = q.map(x => time().filter(p => !x.fora[p.id]).reduce((s, p) => s + tot(p.id, x), 0)), m = Math.max(1, ...v), mostra = equipeModo ? l.filter(o => o.na) : l, topo = Math.max(0, ...l.map(o => o.na)), ct = l.filter(o => topo && o.na === topo).map(o => o.p);
+  return `<div class="cena"><div class="in">${seletor()}<div class="placar"><span class="g num">${T}</span><h2>registros em ${anoDe(per())}, ${q.length > 1 ? `de ${mc(q[0])} a ${mc(per())}` : `só ${esc(per().rotulo)} até agora`}</h2></div>
+  <div class="colunas ano">${q.map((x, i) => `<div class="${x.id === S.atual ? "at" : ""}"><b class="num">${v[i]}</b><i style="height:${v[i] / m * 110}px"></i>${esc(x.mes ? MESES[+x.mes.slice(5) - 1].slice(0, 3) : x.rotulo)}</div>`).join("")}</div></div></div>
+  <div class="pg"><section><h2>${ct.length ? `${esc(nomes(ct))}: ${topo} de ${pl(comReg.length, "mês", "meses")} na meta` : "Ninguém fechou um mês na meta ainda"}</h2>
+  <table><thead><tr><th>Pessoa</th><th>PARE</th><th>Notif.</th><th>Near miss</th><th>Total</th><th>Meses na meta</th></tr></thead><tbody>${mostra.map(o => `<tr><th>${esc(curto(o.p))}</th><td>${o.s.p}</td><td>${o.s.n}</td><td>${o.s.m}</td><td><b>${o.t}</b></td><td>${o.de ? `${o.na} de ${o.de}` : "fora"}</td></tr>`).join("")}</tbody></table></section>
+  <section class="fer"><h2>Acumulado por ferramenta</h2>${FER.map(([k, n, c]) => `<div class="l"><span>${n}</span><span class="num">${soma(k)}</span><span class="barra"><i style="width:${soma(k) / mx * 100}%;background:var(${c})"></i></span></div>`).join("")}</section></div>`;
 }
 const telaVazia = () => `<div class="cena"><div class="vazio">${voando()}<h2>Traga sua equipe para o céu</h2><p>Cole as linhas da planilha, importe o arquivo de dados ou cadastre a primeira pessoa.</p><div class="acoes" style="justify-content:center"><button class="bt p" data-a="colar">Colar da planilha</button><button class="bt" data-a="importar" style="color:var(--ink)">Importar arquivo</button><button class="bt" data-a="nova" style="color:var(--ink)">Cadastrar pessoa</button></div></div></div>`;
 const linha = p => { const r = reg(p.id), f = nivel(p); return `<article class="pes" data-p="${esc(p.id)}"><button class="cab" data-ver="${esc(p.id)}"><h3>${esc(nome(p.nome))}</h3><span class="sel ${f}">${NIV[f]}</span></button><div class="tres">${FER.map(([k, n, c]) => `<div class="cont" style="--t:var(${c})"><button class="mais" data-inc="${k}" aria-label="Somar 1 ${n} para ${esc(curto(p))}"><b class="num">${r[k]}</b>+ ${CURTO[k]}</button><button class="menos" data-dec="${k}" ${r[k] ? "" : "disabled"} aria-label="Tirar 1 ${n} de ${esc(curto(p))}">−</button></div>`).join("")}</div></article>`; };
@@ -136,7 +170,7 @@ function telaRec() {
   <section><h2>Quem atingiu a meta</h2><p class="sub" style="margin:6px 0 12px">Toque no nome para enviar um agradecimento individual.</p><div class="acoes">${na.map(p => `<button class="bt" data-elogio="${esc(p.id)}">${esc(curto(p))} <b class="num">${tot(p.id)}</b></button>`).join("") || `<p>Ninguém chegou a ${metaTxt()} ainda.</p>`}</div></section></div>`;
 }
 const emAlerta = () => ativos().filter(p => "bz".includes(nivel(p))).sort((a, b) => nivel(b).localeCompare(nivel(a)) || porTotal(b, a));
-const faltam = p => { const r = reg(p.id), a = Math.max(0, S.meta - r.p), b = Math.max(0, S.meta - r.n); return lista([a && `${a} PARE`, b && pl(b, "notificação", "notificações")].filter(Boolean)); };
+const faltam = p => { const r = reg(p.id), a = Math.max(0, meta() - r.p), b = Math.max(0, meta() - r.n); return lista([a && `${a} PARE`, b && pl(b, "notificação", "notificações")].filter(Boolean)); };
 function telaAle() {
   if (!S.pessoas.length) return telaVazia();
   const l = emAlerta(), feitas = l.filter(p => per().conv[p.id]).length, a = ant();
@@ -148,9 +182,9 @@ const CEUS = [["auto", "Automático", "linear-gradient(90deg,#8fd0e3 50%,#0f2b2b
 function telaAju() {
   const at = ativos(), md = k => at.length ? (at.reduce((s, p) => s + reg(p.id)[k], 0) / at.length).toFixed(1).replace(".", ",") : "0";
   return `<div class="pg" style="max-width:760px;gap:0"><h2 style="padding-bottom:16px">Ajustes</h2>
-  <section class="seg"><h3>Meta por pessoa em cada ferramenta</h3><div class="passo"><button class="bt" data-meta="-1" aria-label="Diminuir meta">−</button><b class="num">${S.meta}</b><button class="bt" data-meta="1" aria-label="Aumentar meta">+</button></div><p class="sub">Hoje: ${metaTxt()}. A média da equipe é ${md("p")} PARE e ${md("n")} notificações. Near miss é reconhecido, mas não muda a altura do voo.</p></section>
+  <section class="seg"><h3>Meta por pessoa em cada ferramenta</h3><div class="passo"><button class="bt" data-meta="-1" aria-label="Diminuir meta">−</button><b class="num">${meta()}</b><button class="bt" data-meta="1" aria-label="Aumentar meta">+</button></div><p class="sub">Hoje: ${metaTxt()}. A média da equipe é ${md("p")} PARE e ${md("n")} notificações. Mudar a meta vale de ${esc(per().rotulo)} em diante. Near miss não muda a altura do voo.</p></section>
   <section class="seg"><h3>Céu</h3><div class="ceus">${CEUS.map(([v, t, g]) => `<button data-ceu="${v}" aria-pressed="${S.ceu === v}"><i style="background:${g}"></i>${t}</button>`).join("")}</div></section>
-  <section class="seg"><h3>Período: ${esc(per().rotulo)}</h3><div class="acoes"><button class="bt p" data-a="fechar">Começar novo período</button><button class="bt" data-a="periodo">Trocar ou renomear</button></div><p class="sub">O novo começa do zero; o atual fica guardado para comparar.</p></section>
+  <section class="seg"><h3>Mês aberto: ${esc(per().rotulo)}</h3><div class="acoes"><button class="bt p" data-a="fechar">Abrir ${esc(rotMes(seguinte(chaveDe(per()))))}</button><button class="bt" data-a="periodo">Ver todos os meses</button></div><p class="sub">Cada mês começa do zero. Os anteriores ficam guardados e somam no acumulado do ano.</p></section>
   <section class="seg"><h3>Dados</h3><div class="acoes"><button class="bt" data-a="colar">Colar da planilha</button><button class="bt" data-a="exportar">Fazer backup</button><button class="bt" data-a="importar">Importar arquivo</button></div><p class="sub">Tudo fica só neste aparelho. O backup leva os nomes: guarde em local seguro.</p></section></div>`;
 }
 const TELA = { voo: telaVoo, reg: telaReg, rec: telaRec, ale: telaAle, aju: telaAju };
@@ -161,6 +195,7 @@ function menu() {
 const escuro = matchMedia("(prefers-color-scheme: dark)");
 function pintar() { const v = S.ceu === "auto" ? (escuro.matches ? "noite" : "manha") : S.ceu; document.documentElement.dataset.ceu = v; $("meta[name=theme-color]").content = { manha: "#8fd0e3", tarde: "#2d1645", noite: "#071110" }[v]; }
 escuro.addEventListener("change", pintar);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !equipeModo && !dlg.open) virada(); });
 function desenhar() {
   pintar(); const es = [...new Set(S.pessoas.map(p => p.equipe).filter(Boolean))].sort(); if (!es.includes(equipe)) equipe = "";
   const s = $("#selEquipe"); s.hidden = es.length < 2; s.innerHTML = `<option value="">Todas</option>` + es.map(e => `<option ${e === equipe ? "selected" : ""}>${esc(e)}</option>`).join("");
@@ -198,21 +233,37 @@ function lerPlanilha(txt) {
   return { ok, ruim };
 }
 function colar() {
-  abrir(`<div class="f"><h2>Colar da planilha</h2><p>No Excel, copie as colunas nesta ordem: Nome, Equipe, PARE, Notificação de perigo, Near miss. Os números substituem os de ${esc(per().rotulo)}.</p><textarea id="cola" aria-label="Linhas da planilha" placeholder="Cole aqui"></textarea><p id="prev" class="sub" role="status"></p>${pe("Aplicar")}</div>`);
-  const b = $("#ok"); b.disabled = true; let r;
-  $("#cola").oninput = () => { r = lerPlanilha($("#cola").value); b.disabled = !r.ok.length; const nv = r.ok.filter(x => !S.pessoas.some(p => normal(p.nome) === normal(x.nome))).length;
-    $("#prev").textContent = (r.ok.length ? `${pl(r.ok.length, "pessoa lida", "pessoas lidas")}, ${pl(nv, "nova", "novas")}, ${r.ok.reduce((s, x) => s + x.p + x.n + x.m, 0)} registros.` : "Nenhuma linha reconhecida.") + (r.ruim.length ? ` Não entendi ou está repetida: “${r.ruim[0].slice(0, 60)}”${r.ruim.length > 1 ? ` e mais ${r.ruim.length - 1}` : ""}.` : ""); };
-  b.onclick = () => { fechar(); mudar(`${pl(r.ok.length, "pessoa atualizada", "pessoas atualizadas")}`, () => r.ok.forEach(x => { let p = S.pessoas.find(q => normal(q.nome) === normal(x.nome)); if (!p) S.pessoas.push(p = { id: uid(), nome: x.nome, curto: "", equipe: x.equipe }); else if (x.equipe) p.equipe = x.equipe; per().reg[p.id] = { p: x.p, n: x.n, m: x.m }; })); };
+  abrir(`<div class="f"><h2>Colar em ${esc(per().rotulo)}</h2><p>No Excel, copie as colunas nesta ordem: Nome, Equipe, PARE, Notificação de perigo, Near miss.</p><label>Os números da planilha são<select id="cm"><option value="mes">Só deste mês</option><option value="acum" ${S.cola === "acum" ? "selected" : ""}>Acumulados desde o início do ano</option></select></label><textarea id="cola" aria-label="Linhas da planilha" placeholder="Cole aqui"></textarea><p id="prev" class="sub" role="status"></p>${pe("Aplicar")}</div>`);
+  const b = $("#ok"); b.disabled = true; let ok = [];
+  const antes = doAno().filter(q => q !== per()), acha = n => S.pessoas.find(p => normal(p.nome) === normal(n));
+  const ler = () => {
+    const r = lerPlanilha($("#cola").value), menor = []; ok = r.ok;
+    if ($("#cm").value === "acum") ok = r.ok.flatMap(x => { const p = acha(x.nome), o = { ...x }; if (p) for (const q of antes) { const g = reg(p.id, q); o.p -= g.p; o.n -= g.n; o.m -= g.m; } if (Math.min(o.p, o.n, o.m) < 0) { menor.push(x.nome); return []; } return [o]; });
+    b.disabled = !ok.length; const nv = ok.filter(x => !acha(x.nome)).length;
+    $("#prev").textContent = !$("#cola").value.trim() ? "" : (ok.length ? `${pl(ok.length, "pessoa lida", "pessoas lidas")}, ${pl(nv, "nova", "novas")}. ${pl(ok.reduce((s, x) => s + x.p + x.n + x.m, 0), "registro entra", "registros entram")} em ${per().rotulo}, no lugar dos atuais.` : "Nenhuma linha para aplicar.") + (menor.length ? ` Ficam de fora, porque têm menos do que já foi lançado nos meses anteriores: ${lista(menor.map(nome))}.` : "") + (r.ruim.length ? ` Não entendi ou está repetida: “${r.ruim[0].slice(0, 60)}”${r.ruim.length > 1 ? ` e mais ${r.ruim.length - 1}` : ""}.` : "");
+  };
+  $("#cola").oninput = $("#cm").onchange = ler;
+  b.onclick = () => { const modo = $("#cm").value; fechar(); mudar(`${pl(ok.length, "pessoa atualizada", "pessoas atualizadas")}`, () => { S.cola = modo; ok.forEach(x => { let p = acha(x.nome); if (!p) S.pessoas.push(p = { id: uid(), nome: x.nome, curto: "", equipe: x.equipe }); else if (x.equipe) p.equipe = x.equipe; per().reg[p.id] = { p: x.p, n: x.n, m: x.m }; }); }); };
 }
-function periodos() {
-  abrir(`<div class="f"><h2>Período</h2><label>Ver<select id="ps">${[...S.periodos].reverse().map(q => `<option value="${esc(q.id)}" ${q.id === S.atual ? "selected" : ""}>${esc(q.rotulo)}</option>`).join("")}</select></label><label>Nome do período<input id="pn" maxlength="40" value="${esc(per().rotulo)}"></label>${pe("Salvar")}${S.periodos.length > 1 ? `<button class="bt" id="px">Excluir este período</button>` : ""}</div>`);
-  const q = () => S.periodos.find(x => x.id === $("#ps").value); $("#ps").onchange = () => $("#pn").value = q().rotulo;
-  $("#ok").onclick = () => { const id = q().id, n = $("#pn").value.trim(); fechar(); mudar("", () => { S.atual = id; if (n) per().rotulo = n; }); };
-  if ($("#px")) $("#px").onclick = () => { const x = q(); confirmar(`Excluir ${x.rotulo}?`, "Os registros desse período saem do histórico.", "Excluir", () => mudar("Período excluído", () => { S.periodos = S.periodos.filter(y => y !== x && y.id !== x.id); if (!per()) S.atual = S.periodos.at(-1).id; })); };
+function garantir(k) { let q = S.periodos.find(x => x.mes === k); if (!q) { S.periodos.push(q = novoPer(k)); S.periodos = ordenar(S.periodos); } return q; }
+function periodos(ano) {
+  const a = +ano || +anoDe(per()), av = S.periodos.filter(q => !q.mes);
+  const cel = (q, t) => { const n = q ? S.pessoas.reduce((s, p) => s + (q.fora[p.id] ? 0 : tot(p.id, q)), 0) : 0; return `${t}<small>${!q ? "criar" : temReg(q) ? pl(n, "registro", "registros") : "vazio"}</small>`; };
+  abrir(`<div class="f"><div class="passo" style="justify-content:space-between"><button class="bt" id="am" aria-label="Ano anterior">‹</button><h2>${a}</h2><button class="bt" id="ap" aria-label="Próximo ano">›</button></div>
+  <div class="meses">${MESES.map((m, i) => { const k = chave(a, i + 1), q = S.periodos.find(x => x.mes === k); return `<button data-k="${k}" class="${q ? "" : "nao"}" aria-pressed="${q?.id === S.atual}">${cel(q, m)}</button>`; }).join("")}</div>
+  ${av.length ? `<div class="meses">${av.map(q => `<button data-q="${esc(q.id)}" aria-pressed="${q.id === S.atual}">${cel(q, esc(q.rotulo))}</button>`).join("")}</div>` : ""}
+  ${MESES.some((m, i) => !S.periodos.some(x => x.mes === chave(a, i + 1))) ? `<button class="bt p" id="pg">Gerar todos os meses de ${a}</button>` : ""}
+  <div class="acoes"><button class="bt" id="pr">Renomear ${esc(per().rotulo)}</button>${S.periodos.length > 1 ? `<button class="bt" id="px">Excluir ${esc(per().rotulo)}</button>` : ""}<button class="bt" data-x>Fechar</button></div></div>`);
+  $("#am").onclick = () => periodos(a - 1); $("#ap").onclick = () => periodos(a + 1);
+  dlg.querySelectorAll("[data-k],[data-q]").forEach(b => b.onclick = () => { fechar(); mudar("", () => { S.atual = b.dataset.k ? garantir(b.dataset.k).id : b.dataset.q; }); });
+  if ($("#pg")) $("#pg").onclick = () => { mudar(`Meses de ${a} prontos`, () => { MESES.forEach((m, i) => garantir(chave(a, i + 1))); }); periodos(a); };
+  $("#pr").onclick = () => { abrir(`<div class="f"><h2>Renomear</h2><label>Nome<input id="pn" maxlength="40" value="${esc(per().rotulo)}"></label>${pe("Salvar")}</div>`); $("#ok").onclick = () => { const n = $("#pn").value.trim(); if (!n) return $("#pn").focus(); fechar(); mudar("", () => { per().rotulo = n; }); }; };
+  if ($("#px")) $("#px").onclick = () => { const x = per(); confirmar(`Excluir ${x.rotulo}?`, temReg(x) ? "Os registros desse mês saem do histórico e do acumulado." : "Este mês está vazio.", "Excluir", () => mudar(`${x.rotulo} excluído`, () => { const i = S.periodos.findIndex(y => y.id === x.id); S.periodos.splice(i, 1); S.atual = S.periodos[Math.max(0, i - 1)].id; })); };
 }
-function novoPeriodo() {
-  abrir(`<div class="f"><h2>Começar novo período</h2><label>Nome<input id="pn" maxlength="40" value="${esc(mesAtual())}"></label><p>A equipe continua a mesma e os contadores voltam a zero.</p>${pe("Começar")}</div>`);
-  $("#ok").onclick = () => { const n = $("#pn").value.trim(); if (!n) return $("#pn").focus(); fechar(); aba = "reg"; mudar("Novo período iniciado", () => { const q = novoPer(n); S.periodos.push(q); S.atual = q.id; }); };
+function proximoMes() { const k = seguinte(chaveDe(per())); aba = "reg"; mudar(`${rotMes(k)} aberto`, () => { S.atual = garantir(k).id; }); scrollTo(0, 0); }
+function virada() { // na troca do mês, prepara o novo e pergunta; não troca sozinho, para não lançar no mês errado
+  const k = hojeMes(); if (S.visto >= k) return; S.visto = k; const q = garantir(k); gravar();
+  if (q.id !== S.atual) avisar(`${rotMes(k)} está pronto`, () => { S.atual = garantir(k).id; gravar(); desenhar(); }, "Abrir");
 }
 
 /* ---------- mensagens ---------- */
@@ -264,7 +315,7 @@ function importar() {
     S.pessoas.length ? confirmar("Substituir os dados atuais?", `O arquivo traz ${pl(d.pessoas.length, "pessoa", "pessoas")} e ${pl(d.periodos.length, "período", "períodos")}. Tudo o que está no app será trocado.`, "Substituir", vai) : vai(); };
   i.style.display = "none"; i.id = "arqImp"; $("#arqImp")?.remove(); document.body.append(i); i.click();
 }
-const ACAO = { colar, nova: () => ficha(""), periodo: periodos, fechar: novoPeriodo, importar, poster: abrirPoster, msgtime: () => mensagem("Mensagem para o grupo", msgTime()), exportar: () => baixar(`revoada-hs-backup-${hoje().split("/").reverse().join("-")}.json`, new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })) };
+const ACAO = { colar, nova: () => ficha(""), periodo: () => periodos(), fechar: proximoMes, importar, poster: abrirPoster, msgtime: () => mensagem("Mensagem para o grupo", msgTime()), exportar: () => baixar(`revoada-hs-backup-${hoje().split("/").reverse().join("-")}.json`, new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })) };
 
 /* ---------- eventos ---------- */
 document.addEventListener("click", e => {
@@ -272,6 +323,7 @@ document.addEventListener("click", e => {
   if ("x" in d) return fechar();
   if (d.aba) { aba = d.aba; desenhar(); scrollTo(0, 0); $("#tela").focus({ preventScroll: true }); return; }
   if (d.a) return ACAO[d.a]();
+  if (d.vista) { vista = d.vista; desenhar(); $(`[data-vista=${vista}]`).focus({ preventScroll: true }); return; }
   if (d.ver) return ficha(d.ver);
   const k = d.inc || d.dec;
   if (k) { const c = b.closest(".pes"), id = c.dataset.p, q = P(id), s = d.inc ? 1 : -1; if (s < 0 && !reg(id)[k]) return;
@@ -281,16 +333,16 @@ document.addEventListener("click", e => {
   if (d.msg) return mensagem("Conversar com " + curto(P(d.msg)), msgAlerta(P(d.msg)));
   if (d.conv) return mudar("", () => { const c = per().conv; if (c[d.conv]) delete c[d.conv]; else c[d.conv] = hoje(); });
   if (d.fora) return mudar(`${curto(P(d.fora))} fora deste período`, () => { per().fora[d.fora] = 1; });
-  if (d.meta) return mudar("", () => { S.meta = Math.min(99, Math.max(2, S.meta + +d.meta)); });
+  if (d.meta) return mudar("", () => { const nova = Math.min(99, Math.max(2, meta() + +d.meta)), i = S.periodos.indexOf(per()); S.periodos.forEach((q, j) => { if (j < i) q.meta = meta(q); }); S.periodos.forEach((q, j) => { if (j >= i) delete q.meta; }); S.meta = nova; });
   if (d.ceu) return mudar("", () => { S.ceu = d.ceu; });
 });
-$("#btPeriodo").onclick = periodos;
+$("#btPeriodo").onclick = () => periodos();
 $("#btModo").onclick = () => { equipeModo = !equipeModo; $("#aviso").hidden = true; if (equipeModo && aba !== "rec") aba = "voo"; desenhar(); scrollTo(0, 0); };
 $("#selEquipe").onchange = e => { equipe = e.target.value; desenhar(); };
 $("#tela").addEventListener("input", e => { if (e.target.id === "busca") { busca = e.target.value; $("#linhas").innerHTML = linhas(); } if (e.target.id === "ordem") { ordem = e.target.value; $("#linhas").innerHTML = linhas(); } });
 $("#logo").innerHTML = voando();
 window.claude?.hot?.snapshot?.(() => ({ aba, busca, cola: $("#cola")?.value || "" }));
-const hot = d => { if (d?.aba && TELA[d.aba]) { aba = d.aba; busca = d.busca || ""; } desenhar(); if (d?.cola) { colar(); $("#cola").value = d.cola; $("#cola").oninput(); } };
+const hot = d => { if (d?.aba && TELA[d.aba]) { aba = d.aba; busca = d.busca || ""; } desenhar(); if (d?.cola) { colar(); $("#cola").value = d.cola; $("#cola").oninput(); } virada(); };
 window.claude?.hot?.ready ? window.claude.hot.ready(hot) : hot();
 
 /* ---------- instalação e atualização ---------- */
