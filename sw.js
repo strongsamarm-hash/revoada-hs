@@ -1,4 +1,4 @@
-const PRE = "revoada-hs-", CACHE = PRE + "v3";
+const PRE = "revoada-hs-", CACHE = PRE + "v4";
 const ARQ = ["./", "index.html", "style.css", "app.js", "gabarito.woff2", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQ.map(u => new Request(u, { cache: "reload" }))))));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith(PRE) && n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())));

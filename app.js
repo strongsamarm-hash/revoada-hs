@@ -159,10 +159,11 @@ function destaques() {
   if (ant()) add("Maior evolução desde o último período", topo(p => ant().fora[p.id] ? 0 : tot(p.id) - tot(p.id, ant())));
   return o;
 }
+const naMeta = () => ativos().filter(p => "av".includes(nivel(p))).sort(porTotal);
 const nomes = q => q.length > 4 ? lista(q.slice(0, 4).map(curto).concat(pl(q.length - 4, "colega", "colegas"))) : lista(q.map(curto));
 function telaRec() {
   if (!S.pessoas.length) return telaVazia();
-  const d = destaques(), na = ativos().filter(p => "av".includes(nivel(p))).sort(porTotal);
+  const d = destaques(), na = naMeta();
   if (!d.length) return `<div class="pg"><h2>Ainda não há registros para reconhecer</h2><p class="sub">Os destaques aparecem no primeiro lançamento.</p></div>`;
   return `<div class="pg"><section class="heroi">${voando()}<div><span>${d[0].t}</span><strong>${esc(nomes(d[0].q))}</strong><span>${pl(d[0].v, "registro", "registros")} no período: ${esc(per().rotulo)}</span></div></section>
   <div class="acoes"><button class="bt p" data-a="poster">Gerar pôster</button><button class="bt" data-a="msgtime">Mensagem para o grupo</button></div>
@@ -276,7 +277,7 @@ const prim = p => curto(p).split(" ")[0];
 const partes = r => lista([r.p && `${r.p} PARE`, r.n && pl(r.n, "notificação de perigo", "notificações de perigo"), r.m && `${r.m} near miss`].filter(Boolean));
 const msgElogio = p => `${prim(p)}, obrigado pelo seu cuidado com a equipe. No período “${per().rotulo}”, você fez ${partes(reg(p.id))}. Cada registro desses dá a chance de corrigir um risco antes que alguém se machuque. Conte comigo para tratar o que você apontar.`;
 const msgAlerta = p => { const t = tot(p.id); return t ? `${prim(p)}, tudo bem? Vi ${t === 1 ? "o seu registro" : `os seus ${t} registros`} no período “${per().rotulo}” (${partes(reg(p.id))}), obrigado. A nossa meta é de ${metaTxt()} por pessoa e quero ajudar você a chegar lá. Tem alguma situação na área que você viu e ainda não registrou? Podemos fazer a próxima juntos.` : `${prim(p)}, tudo bem? Ainda não encontrei registros seus de PARE, notificação de perigo ou near miss no período “${per().rotulo}”. Queria entender se faltou tempo, acesso ao sistema ou se ficou alguma dúvida. Podemos dar uma volta na área e fazer o primeiro juntos?`; };
-const msgTime = () => { const at = ativos(), T = at.reduce((s, p) => s + tot(p.id), 0); return `Ferramentas de HS, ${per().rotulo}\n\nA equipe fez ${pl(T, "registro", "registros")}.\n\n${destaques().map(d => `• ${d.t}: ${nomes(d.q)}${d.t.startsWith("Usou") ? "" : ` (${d.v})`}`).join("\n")}\n\nObrigado a quem parou, notificou e relatou. Viu um risco? Registre.`; };
+const msgTime = () => { const at = ativos(), T = at.reduce((s, p) => s + tot(p.id), 0); return `Ferramentas de HS, ${per().rotulo}\n\nA equipe fez ${pl(T, "registro", "registros")}.\n\n${destaques().map(d => `• ${d.t}: ${nomes(d.q)}${d.t.startsWith("Usou") ? "" : ` (${d.v})`}`).join("\n")}${naMeta().length ? `\n• ${naMeta().length === 1 ? "Atingiu" : "Atingiram"} a meta de ${metaTxt()}: ${lista(naMeta().map(curto))}` : ""}\n\nParabéns e obrigado a quem parou, notificou e relatou. Viu um risco? Registre.`; };
 
 /* ---------- pôster ---------- */
 async function poster() {
@@ -288,12 +289,22 @@ async function poster() {
   const pass = (px, py, s, cor) => { x.save(); x.translate(px, py); x.scale(s, s); const f = (d, k, o = 1) => { x.globalAlpha = o; x.fillStyle = k; x.fill(new Path2D(d)); x.globalAlpha = 1; }; x.lineCap = "round"; x.strokeStyle = cor; x.lineWidth = 2; x.stroke(new Path2D("M26 49L4 57M27 51L7 61")); f(VOO.asa2, cor, .72); f(VOO.ponta2, "#1a0a18"); f(VOO.corpo, cor); x.strokeStyle = "#1a0a18"; x.lineWidth = 3; x.stroke(new Path2D("M101 35Q114 36 117 49")); f("M98 35.500A1.500 1.500 0 1 1 95 35.500A1.500 1.500 0 1 1 98 35.500Z", "#1a0a18"); f(VOO.asa, cor); f(VOO.asa, "#000", .12); f(VOO.ponta, "#1a0a18"); x.restore(); };
   const d = destaques(), at = ativos(), T = at.reduce((s, p) => s + tot(p.id), 0);
   x.fillStyle = "#fff4ec"; x.fillText("", 0, 0); x.font = F(600, 34); x.fillText(cabe("Ferramentas de HS, " + per().rotulo, 600, 34, 960), 60, 92);
-  x.font = F(800, 92); x.fillText("Quem fez a", 60, 196); x.fillText("segurança voar", 60, 288);
-  pass(748, 100, 2.25, "#ff4b3e"); pass(560, 314, 1.05, "#ff7a5c"); pass(790, 312, 1.2, "#ff6a50");
+  x.font = F(800, 138); x.fillText("Parabéns!", 54, 232); x.font = F(600, 42); x.fillText("a quem fez a segurança voar", 60, 304);
+  pass(748, 100, 2.25, "#ff4b3e"); pass(650, 318, 1, "#ff7a5c"); pass(850, 306, 1.2, "#ff6a50");
   x.fillStyle = "#ff4b3e"; x.beginPath(); x.roundRect(60, 420, 960, 230, 40); x.fill();
-  x.fillStyle = "#2a0d1c"; x.font = F(600, 34); x.fillText(d[0].t, 100, 484); x.fillText(cabe(nomes(d[0].q), 800, 72, 640, 30), 100, 566); x.font = F(600, 32); x.textAlign = "center"; x.fillText(d[0].v === 1 ? "registro" : "registros", 890, 610);
+  x.fillStyle = "#2a0d1c"; x.font = F(600, 34); const um = d[0].q.length === 1; x.fillText(um ? "Parabéns, você fez mais registros!" : "Parabéns, vocês fizeram mais registros!", 100, 484); if (d[0].q.length < 3) { x.fillText(cabe(nomes(d[0].q), 800, 72, 660, 30), 100, 562); x.font = F(400, 30); x.fillText(um ? "Obrigado por cuidar da equipe." : "Obrigado por cuidarem da equipe.", 100, 614); }
+  else { const n = nomes(d[0].q), c2 = d[0].q.slice(0, 2).map(curto).join(", "), resto = n.slice(c2.length).replace(/^,\s*/, "").trim(); x.fillText(cabe(c2 + (n[c2.length] === "," ? "," : ""), 800, 46, 660, 24), 100, 552); x.fillText(cabe(resto, 800, 46, 660, 24), 100, 612); } x.font = F(600, 32); x.textAlign = "center"; x.fillText(d[0].v === 1 ? "registro" : "registros", 890, 610);
   x.font = F(800, 150); x.textAlign = "center"; x.fillText(d[0].v, 890, 560); x.textAlign = "left"; 
-  let y = 724; for (const e of d.slice(1, 6)) { x.fillStyle = "#ffd9cc"; x.font = F(400, 30); x.fillText(e.t, 180, y); x.fillStyle = "#fff"; x.fillText(cabe(nomes(e.q), 700, 44, 840), 180, y + 48); x.font = F(800, 72); x.textAlign = "center"; x.fillStyle = "#ffd057"; x.fillText(e.v, 110, y + 38); x.textAlign = "left"; y += 104; }
+  const num = (v, py, s) => { x.font = F(800, s); x.textAlign = "center"; x.fillStyle = "#ffd057"; x.fillText(v, 110, py); x.textAlign = "left"; };
+  let y = 724; const na = naMeta();
+  if (na.length) { // todos os nomes entram, quebrando em linhas
+    const quebra = s => { x.font = F(700, s); const l = [""]; na.map(curto).forEach((n, i) => { const t = n + (i === na.length - 1 ? "" : i === na.length - 2 ? " e" : ","), j = (l.at(-1) + " " + t).trim(); if (l.at(-1) && x.measureText(j).width > 840) l.push(t); else l[l.length - 1] = j; }); return l; };
+    let s = 44, l = quebra(s); if (l.length > 1) l = quebra(s = 38); if (l.length > 2) l = quebra(s = 30);
+    x.fillStyle = "#ffd9cc"; x.font = F(400, 30); x.fillText(na.length === 1 ? "Atingiu a meta" : "Atingiram a meta", 180, y);
+    x.fillStyle = "#fff"; x.font = F(700, s); l.forEach((t, i) => x.fillText(t, 180, y + 46 + i * s * 1.15)); num(na.length, y + 38, 72); y += 100 + (l.length - 1) * s * 1.15;
+  }
+  const resto = d.slice(1), cabem = Math.max(1, Math.floor((1204 - y) / 80)), rs = resto.slice(0, cabem), passo = Math.min(104, (1204 - y) / Math.max(1, rs.length)), ap = passo < 96;
+  for (const e of rs) { x.fillStyle = "#ffd9cc"; x.font = F(400, ap ? 26 : 30); x.fillText(e.t, 180, y); x.fillStyle = "#fff"; x.fillText(cabe(nomes(e.q), 700, ap ? 36 : 44, 840), 180, y + (ap ? 38 : 48)); num(e.v, y + (ap ? 32 : 38), ap ? 58 : 72); y += passo; }
   x.fillStyle = "#1b0c22"; x.beginPath(); x.moveTo(0, H); x.lineTo(0, 1236); for (let i = 0; i < 12; i++) x.quadraticCurveTo(i * 90 + 45, 1200 + (i % 3) * 10, i * 90 + 90, 1238); x.lineTo(W, H); x.fill();
   x.fillStyle = "#fff4ec"; x.fillText(cabe(`${T} registros da equipe. Viu um risco? Registre.`, 700, 40, 960), 60, 1304);
   return new Promise(r => c.toBlob(r, "image/png"));
