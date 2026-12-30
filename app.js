@@ -1,5 +1,6 @@
 "use strict";
 {
+if (/[?&]dentro=1/.test(location.search)) document.documentElement.classList.add("dentro"); // aberto dentro do planner
 const CH = "revoada-hs:v1", $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -53,10 +54,10 @@ function validar(d) { // devolve cópia limpa ou lança erro
   });
   return { app: "revoada-hs", v: 1, meta: inteiro(d.meta) ? Math.min(99, Math.max(2, d.meta)) : 4, ceu: ["auto", "manha", "tarde", "noite"].includes(d.ceu) ? d.ceu : "auto", cola: d.cola === "acum" ? "acum" : "mes", visto: ehMes(d.visto) ? d.visto : hojeMes(), pessoas, periodos: ordenar(periodos), atual: periodos.some(q => q.id === d.atual) ? d.atual : periodos.at(-1).id };
 }
-let S, falhaSalvar = false;
-try { S = validar(JSON.parse(localStorage.getItem(CH))); } catch { S = null; }
+let S, bruto = null, falhaSalvar = false;
+try { bruto = localStorage.getItem(CH); S = validar(JSON.parse(bruto)); } catch { S = null; }
 if (!S) S = window.SEMENTE ? validar(window.SEMENTE) : vazio();
-function gravar() { try { localStorage.setItem(CH, JSON.stringify(S)); falhaSalvar = false; } catch { if (!falhaSalvar) { falhaSalvar = true; avisar("Não foi possível salvar neste aparelho. Faça um backup em Ajustes."); } } }
+function gravar() { try { localStorage.setItem(CH, bruto = JSON.stringify(S)); falhaSalvar = false; } catch { if (!falhaSalvar) { falhaSalvar = true; avisar("Não foi possível salvar neste aparelho. Faça um backup em Ajustes."); } } }
 
 let aba = "voo", vista = "mes", equipeModo = false, busca = "", equipe = "", ordem = "nome";
 const per = () => S.periodos.find(q => q.id === S.atual);
@@ -196,7 +197,7 @@ function menu() {
 const escuro = matchMedia("(prefers-color-scheme: dark)");
 function pintar() { const v = S.ceu === "auto" ? (escuro.matches ? "noite" : "manha") : S.ceu; document.documentElement.dataset.ceu = v; $("meta[name=theme-color]").content = { manha: "#8fd0e3", tarde: "#2d1645", noite: "#071110" }[v]; }
 escuro.addEventListener("change", pintar);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !equipeModo && !dlg.open) virada(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) sincronizar(); if (!document.hidden && !equipeModo && !dlg.open) virada(); });
 function desenhar() {
   pintar(); const es = [...new Set(S.pessoas.map(p => p.equipe).filter(Boolean))].sort(); if (!es.includes(equipe)) equipe = "";
   const s = $("#selEquipe"); s.hidden = es.length < 2; s.innerHTML = `<option value="">Todas</option>` + es.map(e => `<option ${e === equipe ? "selected" : ""}>${esc(e)}</option>`).join("");
@@ -327,6 +328,15 @@ function importar() {
   i.style.display = "none"; i.id = "arqImp"; $("#arqImp")?.remove(); document.body.append(i); i.click();
 }
 const ACAO = { colar, nova: () => ficha(""), periodo: () => periodos(), fechar: proximoMes, importar, poster: abrirPoster, msgtime: () => mensagem("Mensagem para o grupo", msgTime()), exportar: () => baixar(`revoada-hs-backup-${hoje().split("/").reverse().join("-")}.json`, new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })) };
+
+/* O app instalado e o planner usam os mesmos dados: relê quando a outra janela grava, para uma não apagar a outra */
+function sincronizar() {
+  let t; try { t = localStorage.getItem(CH); } catch { return; } if (!t || t === bruto) return;
+  let n; try { n = validar(JSON.parse(t)); } catch { return; }
+  bruto = t; S = n; $("#aviso").hidden = true; if (dlg.open) fechar(); desenhar();
+}
+addEventListener("storage", e => { if (e.key === CH) sincronizar(); });
+addEventListener("focus", sincronizar);
 
 /* ---------- eventos ---------- */
 document.addEventListener("click", e => {
